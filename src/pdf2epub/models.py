@@ -19,3 +19,40 @@ class ConversionManifest(BaseModel):
     average_page_confidence_score: float | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+
+class BookMetadata(BaseModel):
+    title: str
+    author: str | None = None
+    editor: str | None = None
+    publisher: str | None = None
+    language: str = "en"
+    rights: str | None = None
+    pubdate: str | None = None
+    isbn: str | None = None
+
+
+class DocumentSection(BaseModel):
+    title: str
+    level: int = 1
+    kind: str = "body"
+    markdown: str = ""
+    source_pages: list[int] = Field(default_factory=list)
+    css_class: str = "body-section"
+
+
+class PageMapEntry(BaseModel):
+    source_page: int | None = None
+    classification: str
+    section_title: str | None = None
+    dropped: bool = False
+    warnings: list[str] = Field(default_factory=list)
+
+
+class StructuredBookDocument(BaseModel):
+    metadata: BookMetadata
+    frontmatter: list[DocumentSection] = Field(default_factory=list)
+    body_sections: list[DocumentSection] = Field(default_factory=list)
+    backmatter: list[DocumentSection] = Field(default_factory=list)
+    page_map: list[PageMapEntry] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+

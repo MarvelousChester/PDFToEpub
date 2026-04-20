@@ -4,7 +4,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from uuid import uuid4
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -12,8 +11,7 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from pdf2epub.epub_builder import build_epub_from_document
-from pdf2epub.markdown_cleanup import clean_markdown_document, render_clean_markdown
+from pdf2epub.cleanup_pipeline import build_clean_book_artifacts, cleanup_summary
 
 
 def parse_args() -> argparse.Namespace:
@@ -51,32 +49,40 @@ def main() -> int:
         "isbn": args.isbn,
     }
 
-    document = clean_markdown_document(
+    clean_artifacts = build_clean_book_artifacts(
         markdown_text,
         manifest_data=manifest_data,
         overrides=overrides,
         source_name=markdown_path.name,
     )
-    cleaned_markdown = render_clean_markdown(document)
-    epub_bytes = build_epub_from_document(document, str(uuid4()))
 
     stem = markdown_path.stem
     markdown_out = out_dir / f"{stem}.clean.md"
     manifest_out = out_dir / f"{stem}.clean.json"
     epub_out = out_dir / f"{stem}.clean.epub"
 
-    markdown_out.write_text(cleaned_markdown, encoding="utf-8")
-    epub_out.write_bytes(epub_bytes)
+    markdown_out.write_text(clean_artifacts.clean_markdown, encoding="utf-8")
+    epub_out.write_bytes(clean_artifacts.epub_bytes)
 
-    manifest_payload = document.model_dump(mode="json")
-    manifest_payload["markdown_path"] = str(markdown_out)
+    manifest_payload = clean_artifacts.document.model_dump(mode="json")
+    manifest_payload["clean_markdown_path"] = str(markdown_out)
     manifest_payload["epub_path"] = str(epub_out)
     manifest_payload["source_markdown_path"] = str(markdown_path)
+    manifest_payload["cleanup_summary"] = cleanup_summary(clean_artifacts.document)
     if args.manifest:
         manifest_payload["source_manifest_path"] = str(args.manifest.resolve())
     manifest_out.write_text(json.dumps(manifest_payload, indent=2, sort_keys=True), encoding="utf-8")
 
-    print(json.dumps({"markdown_path": str(markdown_out), "manifest_path": str(manifest_out), "epub_path": str(epub_out)}, indent=2))
+    print(
+        json.dumps(
+            {
+                "clean_markdown_path": str(markdown_out),
+                "manifest_path": str(manifest_out),
+                "epub_path": str(epub_out),
+            },
+            indent=2,
+        )
+    )
     return 0
 
 

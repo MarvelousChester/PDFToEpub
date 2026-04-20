@@ -44,7 +44,7 @@ class CliTests(unittest.TestCase):
             ocr_timeout_ms=300000,
         )
 
-    def test_convert_command_writes_epub(self) -> None:
+    def test_convert_command_writes_clean_outputs_by_default(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             pdf_path = temp_path / "book.pdf"
@@ -54,7 +54,7 @@ class CliTests(unittest.TestCase):
             with mock.patch("pdf2epub.cli.get_settings", return_value=self.settings), mock.patch(
                 "pdf2epub.converter.OcrClient",
                 FakeGlmOcrClient,
-            ), mock.patch("pdf2epub.converter.build_epub_bytes", return_value=b"epub-bytes"):
+            ):
                 result = self.runner.invoke(
                     app,
                     [str(pdf_path), "--out", str(out_dir), "--title", "CLI Book"],
@@ -62,7 +62,31 @@ class CliTests(unittest.TestCase):
 
             self.assertEqual(result.exit_code, 0, msg=result.output)
             self.assertIn('"title": "CLI Book"', result.output)
+            self.assertIn('"clean_markdown_path":', result.output)
+            self.assertIn('"raw_markdown_path": ""', result.output)
             self.assertTrue((out_dir / "CLI Book.epub").exists())
+            self.assertTrue((out_dir / "CLI Book.md").exists())
+            self.assertFalse((out_dir / "CLI Book.raw.md").exists())
+
+    def test_convert_command_writes_raw_markdown_when_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            pdf_path = temp_path / "book.pdf"
+            out_dir = temp_path / "downloads"
+            self._write_pdf(pdf_path)
+
+            with mock.patch("pdf2epub.cli.get_settings", return_value=self.settings), mock.patch(
+                "pdf2epub.converter.OcrClient",
+                FakeGlmOcrClient,
+            ):
+                result = self.runner.invoke(
+                    app,
+                    [str(pdf_path), "--out", str(out_dir), "--title", "CLI Book", "--save-raw-markdown"],
+                )
+
+            self.assertEqual(result.exit_code, 0, msg=result.output)
+            self.assertTrue((out_dir / "CLI Book.md").exists())
+            self.assertTrue((out_dir / "CLI Book.raw.md").exists())
 
     @staticmethod
     def _write_pdf(path: Path) -> None:

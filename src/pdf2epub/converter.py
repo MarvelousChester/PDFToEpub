@@ -4,9 +4,8 @@ import json
 import re
 from pathlib import Path
 from typing import Callable
-from uuid import uuid4
 
-from pdf2epub.epub_builder import build_epub_bytes
+from pdf2epub.cleanup_pipeline import build_clean_book_artifacts, cleanup_summary
 from pdf2epub.markdown_normalizer import normalize_ocr_to_markdown
 from pdf2epub.ocr_client import OcrClient
 from pdf2epub.models import ConversionManifest
@@ -29,10 +28,17 @@ class LocalConverter:
         out: Path | None,
         title: str | None,
         author: str | None,
-        chunk_pages: int | None,
-        max_chunk_bytes: int | None,
-        save_markdown: bool,
-        save_manifest: bool,
+        editor: str | None = None,
+        publisher: str | None = None,
+        language: str | None = None,
+        rights: str | None = None,
+        pubdate: str | None = None,
+        isbn: str | None = None,
+        chunk_pages: int | None = None,
+        max_chunk_bytes: int | None = None,
+        save_markdown: bool = True,
+        save_raw_markdown: bool = False,
+        save_manifest: bool = True,
         progress_callback: Callable[[str], None] | None = None,
     ) -> ConversionManifest:
         source_bytes = pdf_path.read_bytes()
@@ -47,7 +53,8 @@ class LocalConverter:
         output_epub_path = self._resolve_output_path(out, book_title)
         output_epub_path.parent.mkdir(parents=True, exist_ok=True)
         output_stem = output_epub_path.with_suffix("")
-        markdown_path = output_stem.with_suffix(".md")
+        clean_markdown_path = output_stem.with_suffix(".md")
+        raw_markdown_path = output_stem.with_name(f"{output_stem.name}.raw.md")
         manifest_path = output_stem.with_suffix(".json")
 
         chunk_list, total_pages = split_pdf_bytes(
@@ -92,20 +99,50 @@ class LocalConverter:
                 }
             )
 
-        markdown_text = "\n\n<!-- pagebreak -->\n\n".join(part for part in combined_markdown_parts if part).strip() + "\n"
-        epub_bytes = build_epub_bytes(markdown_text, book_title, author, str(uuid4()))
-        output_epub_path.write_bytes(epub_bytes)
+        raw_markdown = "\n\n<!-- pagebreak -->\n\n".join(part for part in combined_markdown_parts if part).strip() + "\n"
+
+        if progress_callback is not None:
+            progress_callback("Cleaning OCR markdown into structured book sections.")
+
+        manifest_data = {"source_pdf": str(pdf_path.resolve())}
+        if title is not None:
+            manifest_data["title"] = title
+        if author is not None:
+            manifest_data["author"] = author
+
+        clean_artifacts = build_clean_book_artifacts(
+            raw_markdown,
+            manifest_data=manifest_data,
+            overrides={
+                "title": title,
+                "author": author,
+                "editor": editor,
+                "publisher": publisher,
+                "language": language,
+                "rights": rights,
+                "pubdate": pubdate,
+                "isbn": isbn,
+            },
+            source_name=pdf_path.name,
+        )
+        output_epub_path.write_bytes(clean_artifacts.epub_bytes)
 
         if save_markdown:
-            markdown_path.write_text(markdown_text, encoding="utf-8")
+            clean_markdown_path.write_text(clean_artifacts.clean_markdown, encoding="utf-8")
+        if save_raw_markdown:
+            raw_markdown_path.write_text(raw_markdown, encoding="utf-8")
+
+        cleanup_metadata = cleanup_summary(clean_artifacts.document)
+        resolved_metadata = clean_artifacts.document.metadata
 
         manifest = ConversionManifest(
             source_pdf=str(pdf_path.resolve()),
-            title=book_title,
-            author=author,
+            title=resolved_metadata.title,
+            author=resolved_metadata.author,
             page_count=total_pages,
             chunk_count=len(chunk_list),
-            markdown_path=str(markdown_path.resolve()) if save_markdown else "",
+            clean_markdown_path=str(clean_markdown_path.resolve()) if save_markdown else "",
+            raw_markdown_path=str(raw_markdown_path.resolve()) if save_raw_markdown else "",
             epub_path=str(output_epub_path.resolve()),
             manifest_path=str(manifest_path.resolve()) if save_manifest else "",
             ocr_model=self._settings.ocr_model,
@@ -113,6 +150,8 @@ class LocalConverter:
             average_page_confidence_score=round(weighted_confidence_total / confidence_page_total, 4)
             if confidence_page_total
             else None,
+            cleanup_warnings=list(clean_artifacts.document.warnings),
+            cleanup_page_map=list(clean_artifacts.document.page_map),
             metadata={
                 "chunk_pages": effective_chunk_pages,
                 "max_chunk_bytes": effective_max_chunk_bytes,
@@ -120,6 +159,8 @@ class LocalConverter:
                 "ollama_base_url": self._settings.ollama_base_url,
                 "ocr_prompt": self._settings.ocr_prompt,
                 "chunks": chunk_summaries,
+                "book_metadata": resolved_metadata.model_dump(mode="json"),
+                "cleanup_summary": cleanup_metadata,
             },
         )
 
@@ -131,7 +172,7 @@ class LocalConverter:
             )
 
         if progress_callback is not None:
-            progress_callback(f"Wrote EPUB to {output_epub_path.resolve()}.")
+            progress_callback(f"Wrote cleaned EPUB to {output_epub_path.resolve()}.")
 
         return manifest
 

@@ -280,6 +280,9 @@ class MarkdownCleanupTests(unittest.TestCase):
 
         self.assertIn("# The Essential Writings Of Christian Mysticism", clean_markdown)
         self.assertEqual(clean_manifest["metadata"]["title"], "CLI Override")
+        self.assertEqual(clean_manifest["clean_markdown_path"], str(temp_path / "sample.clean.md"))
+        self.assertEqual(clean_manifest["source_markdown_path"], str(markdown_path))
+        self.assertEqual(clean_manifest["cleanup_summary"]["body_section_count"], 3)
 
 
 if __name__ == "__main__":
